@@ -232,29 +232,60 @@ class PropertyDetailsScreen extends StatelessWidget {
 
                       const SizedBox(width: 15),
 
-                      CircleAvatar(
-                        radius: 24,
-                        backgroundColor: Colors.red.shade50,
-                        child: IconButton(
-                          onPressed: () async {
-                            await firestoreService.addToFavorites(
-                              userId: currentUserId,
-                              propertyId: property.id,
-                            );
+                      StreamBuilder<QuerySnapshot>(
+                        stream: firestoreService.getFavorites(currentUserId),
+                        builder: (context, snapshot) {
+                          final favoriteDocuments = snapshot.data?.docs ?? [];
 
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text("Added to favorites ❤️"),
-                                ),
-                              );
-                            }
-                          },
-                          icon: const Icon(
-                            Icons.favorite_border,
-                            color: Colors.red,
-                          ),
-                        ),
+                          final matchingFavorites = favoriteDocuments.where((document) {
+                            final data = document.data() as Map<String, dynamic>;
+                            return data['propertyId'] == property.id;
+                          }).toList();
+
+                          final favoriteDocument = matchingFavorites.isEmpty
+                              ? null
+                              : matchingFavorites.first;
+
+                          final bool isFavorite = favoriteDocument != null;
+
+                          return CircleAvatar(
+                            radius: 24,
+                            backgroundColor: Colors.red.shade50,
+                            child: IconButton(
+                              tooltip: isFavorite
+                                  ? "Remove from favorites"
+                                  : "Add to favorites",
+                              onPressed: snapshot.connectionState == ConnectionState.waiting
+                                  ? null
+                                  : () async {
+                                if (isFavorite) {
+                                  await favoriteDocument.reference.delete();
+                                } else {
+                                  await firestoreService.addToFavorites(
+                                    userId: currentUserId,
+                                    propertyId: property.id,
+                                  );
+                                }
+
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        isFavorite
+                                            ? "Removed from favorites"
+                                            : "Added to favorites ❤️",
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                              icon: Icon(
+                                isFavorite ? Icons.favorite : Icons.favorite_border,
+                                color: Colors.red,
+                              ),
+                            ),
+                          );
+                        },
                       ),
 
                     ],

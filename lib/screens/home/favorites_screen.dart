@@ -1,11 +1,11 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 
-import '../../services/firestore_service.dart';
 import '../../models/property.dart';
-import 'property_details_screen.dart';
+import '../../services/firestore_service.dart';
 import '../../utils/price_formatter.dart';
+import 'property_details_screen.dart';
 
 class FavoritesScreen extends StatelessWidget {
   FavoritesScreen({super.key});
@@ -18,15 +18,14 @@ class FavoritesScreen extends StatelessWidget {
 
     if (user == null) {
       return const Scaffold(
-        body: Center(
-          child: Text("Please login first."),
-        ),
+        body: Center(child: Text('Please log in first.')),
       );
     }
 
     return Scaffold(
+      backgroundColor: Colors.grey.shade100,
       appBar: AppBar(
-        title: const Text("My Favorites"),
+        title: const Text('My Favorites'),
         backgroundColor: Colors.blue,
         foregroundColor: Colors.white,
         centerTitle: true,
@@ -35,160 +34,204 @@ class FavoritesScreen extends StatelessWidget {
         stream: firestoreService.getFavorites(user.uid),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(),
-            );
+            return const Center(child: CircularProgressIndicator());
           }
 
           if (snapshot.hasError) {
-            return const Center(
-              child: Text("Something went wrong"),
-            );
+            return const Center(child: Text('Something went wrong.'));
           }
 
           if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
             return const Center(
-              child: Text("No favorite properties yet."),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.favorite_border,
+                    size: 70,
+                    color: Colors.grey,
+                  ),
+                  SizedBox(height: 12),
+                  Text(
+                    'No favorite properties yet.',
+                    style: TextStyle(fontSize: 17, color: Colors.grey),
+                  ),
+                ],
+              ),
             );
           }
 
           return ListView.builder(
+            padding: const EdgeInsets.all(16),
             itemCount: snapshot.data!.docs.length,
             itemBuilder: (context, index) {
               final favorite = snapshot.data!.docs[index];
+              final propertyId = favorite['propertyId'] as String;
 
               return FutureBuilder<DocumentSnapshot>(
-                future: firestoreService.getPropertyById(
-                  favorite["propertyId"],
-                ),
+                future: firestoreService.getPropertyById(propertyId),
                 builder: (context, propertySnapshot) {
-                  if (!propertySnapshot.hasData) {
-                    return const ListTile(
-                      title: Text("Loading..."),
+                  if (propertySnapshot.connectionState ==
+                      ConnectionState.waiting) {
+                    return const Card(
+                      margin: EdgeInsets.only(bottom: 16),
+                      child: SizedBox(
+                        height: 250,
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
                     );
                   }
 
-                  if (!propertySnapshot.data!.exists) {
-                    return const SizedBox();
+                  if (!propertySnapshot.hasData ||
+                      !propertySnapshot.data!.exists) {
+                    return const SizedBox.shrink();
                   }
 
-                  final data =
-                  propertySnapshot.data!.data() as Map<String, dynamic>;
+                  final data = propertySnapshot.data!.data()
+                  as Map<String, dynamic>;
+                  final property = Property.fromFirestore(
+                    propertySnapshot.data!.id,
+                    data,
+                  );
 
-                  return ListTile(
-                    leading: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.network(
-                        data["imageUrl"] ?? "",
-                        width: 70,
-                        height: 70,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) {
-                          return Container(
-                            width: 70,
-                            height: 70,
-                            color: Colors.grey.shade300,
-                            child: const Icon(Icons.home),
-                          );
-                        },
-                      ),
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 16),
+                    elevation: 2,
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
                     ),
-                    title: Text(
-                      data["title"] ?? "",
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                      ),
-                    ),
-
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 4),
-
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.location_on,
-                              size: 16,
-                              color: Colors.grey,
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(data["location"] ?? ""),
-                            ),
-                          ],
-                        ),
-
-                        const SizedBox(height: 4),
-
-                        Text(
-                          PriceFormatter.format(data["price"]),
-                          style: const TextStyle(
-                            color: Colors.blue,
-                            fontWeight: FontWeight.bold,
+                    child: InkWell(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                PropertyDetailsScreen(property: property),
                           ),
-                        ),
-
-                        const SizedBox(height: 6),
-
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.bed,
-                              size: 16,
-                              color: Colors.grey,
-                            ),
-                            const SizedBox(width: 4),
-                            Text("${data["bedrooms"]} Beds"),
-
-                            const SizedBox(width: 16),
-
-                            const Icon(
-                              Icons.bathtub,
-                              size: 16,
-                              color: Colors.grey,
-                            ),
-                            const SizedBox(width: 4),
-                            Text("${data["bathrooms"]} Baths"),
-                          ],
-                        ),
-                      ],
-                    ),
-
-                    trailing: IconButton(
-                      icon: const Icon(
-                        Icons.favorite,
-                        color: Colors.red,
-                      ),
-                      onPressed: () async {
-                        await firestoreService.removeFromFavorites(
-                          userId: user.uid,
-                          propertyId: favorite["propertyId"],
                         );
-
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text("Removed from favorites"),
-                            ),
-                          );
-                        }
                       },
-                    ),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => PropertyDetailsScreen(
-                            property: Property.fromFirestore(
-                              propertySnapshot.data!.id,
-                              data,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Image.network(
+                            data['imageUrl'] ?? '',
+                            width: double.infinity,
+                            height: 190,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) {
+                              return Container(
+                                width: double.infinity,
+                                height: 190,
+                                color: Colors.grey.shade300,
+                                child: const Icon(
+                                  Icons.home,
+                                  size: 70,
+                                  color: Colors.grey,
+                                ),
+                              );
+                            },
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 8, 14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        data['title'] ?? '',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Remove from favorites',
+                                      icon: const Icon(
+                                        Icons.favorite,
+                                        color: Colors.red,
+                                      ),
+                                      onPressed: () async {
+                                        await favorite.reference.delete();
+
+                                        if (!context.mounted) return;
+
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'Removed from favorites',
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(
+                                      Icons.location_on,
+                                      size: 18,
+                                      color: Colors.grey,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Expanded(
+                                      child: Text(
+                                        data['location'] ?? '',
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.grey,
+                                          fontSize: 15,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  PriceFormatter.format(data['price']),
+                                  style: const TextStyle(
+                                    color: Colors.blue,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 18,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.bed,
+                                      size: 19,
+                                      color: Colors.grey,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text('${data['bedrooms'] ?? 0} Beds'),
+                                    const SizedBox(width: 20),
+                                    const Icon(
+                                      Icons.bathtub,
+                                      size: 19,
+                                      color: Colors.grey,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text('${data['bathrooms'] ?? 0} Baths'),
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        ],
+                      ),
+                    ),
                   );
                 },
               );

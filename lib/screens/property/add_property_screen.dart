@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:geolocator/geolocator.dart';
+import 'property_location_map_screen.dart';
 
 class AddPropertyScreen extends StatefulWidget {
 
@@ -83,8 +84,7 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
       await Geolocator.checkPermission();
 
       if (permission == LocationPermission.denied) {
-        permission =
-        await Geolocator.requestPermission();
+        permission = await Geolocator.requestPermission();
       }
 
       if (permission == LocationPermission.denied) {
@@ -99,8 +99,7 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
         return;
       }
 
-      if (permission ==
-          LocationPermission.deniedForever) {
+      if (permission == LocationPermission.deniedForever) {
         if (!mounted) return;
 
         ScaffoldMessenger.of(context).showSnackBar(
@@ -115,8 +114,7 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
         return;
       }
 
-      final position =
-      await Geolocator.getCurrentPosition(
+      final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
         ),
@@ -130,24 +128,55 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
         locationAccuracy = position.accuracy;
       });
 
+      String address =
+          "${position.latitude.toStringAsFixed(6)}, "
+          "${position.longitude.toStringAsFixed(6)}";
+
+      try {
+        final placemarks = await placemarkFromCoordinates(
+          position.latitude,
+          position.longitude,
+        );
+
+        if (placemarks.isNotEmpty) {
+          final place = placemarks.first;
+
+          final parts = [
+            place.street,
+            place.subLocality,
+            place.locality,
+            place.administrativeArea,
+            place.country,
+          ].where(
+                (part) => part != null && part.trim().isNotEmpty,
+          );
+
+          address = parts.join(", ");
+        }
+      } catch (e) {
+        debugPrint("Reverse geocoding failed: $e");
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        locationController.text = address;
+      });
+
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            "Current property location captured.",
-          ),
+          content: Text("Current property location captured."),
         ),
       );
     } catch (e, stackTrace) {
-      debugPrint("SAVE PROPERTY ERROR: $e");
+      debugPrint("LOCATION ERROR: $e");
       debugPrintStack(stackTrace: stackTrace);
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            "Unable to capture location: $e",
-          ),
+          content: Text("Unable to capture location: $e"),
         ),
       );
     } finally {
@@ -159,6 +188,45 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
     }
   }
 
+  Future<void> openLocationMap() async {
+    if (latitude == null || longitude == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Please capture the property location first.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => PropertyLocationMapScreen(
+          latitude: latitude!,
+          longitude: longitude!,
+          address: locationController.text.trim(),
+        ),
+      ),
+    );
+
+    if (result != null && result is Map<String, dynamic>) {
+      setState(() {
+        latitude = result['latitude'] as double?;
+        longitude = result['longitude'] as double?;
+        locationController.text =
+            result['address']?.toString() ??
+                locationController.text;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Property location confirmed.'),
+        ),
+      );
+    }
+  }
   Future<void> saveProperty() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -337,22 +405,50 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
                     left: 5,
                     bottom: 15,
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(
-                        Icons.check_circle,
-                        size: 18,
-                        color: Colors.green,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          "Property GPS location captured"
-                              "${locationAccuracy != null ? " • Accuracy: ${locationAccuracy!.toStringAsFixed(0)} m" : ""}",
-                          style: const TextStyle(
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.check_circle,
+                            size: 18,
                             color: Colors.green,
-                            fontSize: 13,
                           ),
+
+                          const SizedBox(height: 10),
+
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: openLocationMap,
+                              icon: const Icon(Icons.map_outlined),
+                              label: const Text("View & Confirm on Map"),
+                            ),
+                          ),
+
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              "Property GPS location captured"
+                                  "${locationAccuracy != null ? " • Accuracy: ${locationAccuracy!.toStringAsFixed(0)} m" : ""}",
+                              style: const TextStyle(
+                                color: Colors.green,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      const SizedBox(height: 10),
+
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: openLocationMap,
+                          icon: const Icon(Icons.map_outlined),
+                          label: const Text("View & Confirm on Map"),
                         ),
                       ),
                     ],

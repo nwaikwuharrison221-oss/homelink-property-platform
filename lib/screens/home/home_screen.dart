@@ -8,6 +8,7 @@ import '../../models/property.dart';
 import '../../widgets/category_card.dart';
 import '../../widgets/property_card.dart';
 import 'inspection_requests_screen.dart';
+import '../../widgets/live_date_time.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -67,18 +68,6 @@ isLoadingRole = false;
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
-
-    String greeting;
-
-    final hour = DateTime.now().hour;
-
-    if (hour < 12) {
-      greeting = "Good Morning ☀️";
-    } else if (hour < 17) {
-      greeting = "Good Afternoon 🌤️";
-    } else {
-      greeting = "Good Evening 🌙";
-    }
 
     return Scaffold(
       backgroundColor: Colors.grey.shade100,
@@ -150,14 +139,30 @@ isLoadingRole = false;
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
 
-            Text(
-              greeting,
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
+            StreamBuilder<DateTime>(
+              initialData: DateTime.now(),
+              stream: Stream.periodic(
+                const Duration(minutes: 1),
+                    (_) => DateTime.now(),
               ),
-            ),
+              builder: (context, snapshot) {
+                final hour = (snapshot.data ?? DateTime.now()).hour;
 
+                final greeting = hour < 12
+                    ? "Good Morning ☀️"
+                    : hour < 17
+                    ? "Good Afternoon 🌤️"
+                    : "Good Evening 🌙";
+
+                return Text(
+                  greeting,
+                  style: const TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.bold,
+                  ),
+                );
+              },
+            ),
             const SizedBox(height: 5),
 
             Text(
@@ -166,6 +171,10 @@ isLoadingRole = false;
                 color: Colors.grey,
               ),
             ),
+
+            const SizedBox(height: 10),
+
+            const LiveDateTime(),
 
             const SizedBox(height: 25),
 
