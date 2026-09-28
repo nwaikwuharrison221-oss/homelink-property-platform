@@ -128,46 +128,21 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
         locationAccuracy = position.accuracy;
       });
 
-      String address =
-          "${position.latitude.toStringAsFixed(6)}, "
-          "${position.longitude.toStringAsFixed(6)}";
+String address =
+    "${position.latitude.toStringAsFixed(6)}, "
+    "${position.longitude.toStringAsFixed(6)}";
 
-      try {
-        final placemarks = await placemarkFromCoordinates(
-          position.latitude,
-          position.longitude,
-        );
+if (!mounted) return;
 
-        if (placemarks.isNotEmpty) {
-          final place = placemarks.first;
+setState(() {
+  locationController.text = address;
+});
 
-          final parts = [
-            place.street,
-            place.subLocality,
-            place.locality,
-            place.administrativeArea,
-            place.country,
-          ].where(
-                (part) => part != null && part.trim().isNotEmpty,
-          );
-
-          address = parts.join(", ");
-        }
-      } catch (e) {
-        debugPrint("Reverse geocoding failed: $e");
-      }
-
-      if (!mounted) return;
-
-      setState(() {
-        locationController.text = address;
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Current property location captured."),
-        ),
-      );
+ScaffoldMessenger.of(context).showSnackBar(
+  const SnackBar(
+    content: Text("Current property location captured."),
+  ),
+);
     } catch (e, stackTrace) {
       debugPrint("LOCATION ERROR: $e");
       debugPrintStack(stackTrace: stackTrace);
