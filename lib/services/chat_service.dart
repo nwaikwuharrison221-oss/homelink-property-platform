@@ -13,12 +13,10 @@ class ChatService {
     required String propertyTitle,
   }) async {
     final query = await chats
-        .where('landlordId', isEqualTo: landlordId)
-        .where('tenantId', isEqualTo: tenantId)
+        .where('participants', arrayContains: tenantId)
         .where('propertyId', isEqualTo: propertyId)
         .limit(1)
         .get();
-
     if (query.docs.isNotEmpty) {
       return query.docs.first.id;
     }

@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'verification_screen.dart';
+import 'my_inspection_requests_screen.dart';
 
 import '../property/my_properties_screen.dart';
 import '../home/favorites_screen.dart';
 import '../messages_screen.dart';
 import 'settings_screen.dart';
 import '../../widgets/live_date_time.dart';
+
+import '../hotel/hotel_bookings_management_screen.dart';
+import '../admin/admin_dashboard_screen.dart';
+
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -123,19 +129,43 @@ class ProfileScreen extends StatelessWidget {
               ? data['phone'].toString()
               : "No phone number";
 
-          final role =
-              data['role']?.toString().trim().toLowerCase() ?? "tenant";
+
+          final storedRoles = data['roles'];
+
+          final List<String> userRoles = storedRoles is List
+              ? storedRoles
+              .map((item) => item.toString().trim().toLowerCase())
+              .where((item) => item.isNotEmpty)
+              .toList()
+              : [];
+
+          final legacyRole =
+              data['role']?.toString().trim().toLowerCase() ?? 'tenant';
+
+          if (userRoles.isEmpty) {
+            userRoles.add(legacyRole);
+          }
+
+          final role = data['activeRole']?.toString().trim().isNotEmpty == true
+              ? data['activeRole'].toString().trim().toLowerCase()
+              : legacyRole;
 
           final isVerified =
               user.emailVerified || data['isVerified'] == true;
 
           final isActive = data['isActive'] != false;
 
-          final canManageProperties = [
-            'landlord',
-            'agent',
-            'admin',
-          ].contains(role);
+          final canManageProperties = userRoles.any(
+                (item) => ['landlord', 'agent', 'admin'].contains(item),
+          );
+
+          final canManageHotels = userRoles.contains('hotel_owner') ||
+              canManageProperties;
+
+          final isTenant = userRoles.contains('tenant');
+
+          final isAdmin = role == 'admin';
+
 
           return ListView(
             padding: const EdgeInsets.all(20),
@@ -248,6 +278,35 @@ class ProfileScreen extends StatelessWidget {
 
               const SizedBox(height: 20),
 
+              if (isAdmin)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.admin_panel_settings,
+                      color: Colors.blue,
+                    ),
+                    title: const Text(
+                      'Admin Dashboard',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: const Text(
+                      'Manage users, properties, hotels and payments',
+                    ),
+                    trailing: const Icon(
+                      Icons.arrow_forward_ios,
+                      size: 18,
+                    ),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const AdminDashboardScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+
               if (canManageProperties)
                 Card(
                   child: ListTile(
@@ -269,6 +328,97 @@ class ProfileScreen extends StatelessWidget {
                     },
                   ),
                 ),
+
+
+              if (canManageHotels)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.hotel,
+                      color: Colors.blue,
+                    ),
+                    title: const Text('Hotel Booking Requests'),
+                    subtitle: const Text(
+                      'View and manage reservations for your hotels',
+                    ),
+                    trailing: const Icon(
+                      Icons.arrow_forward_ios,
+                      size: 18,
+                    ),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                          const HotelBookingsManagementScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+
+
+              Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.verified_user,
+                    color: Colors.blue,
+                  ),
+                  title: const Text(
+                    "Identity Verification",
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    "Verify your identity to build trust on HomeLink",
+                  ),
+                  trailing: const Icon(
+                    Icons.arrow_forward_ios,
+                    size: 18,
+                  ),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const VerificationScreen(),
+                      ),
+                    );
+                  },
+                ),
+              ),
+
+
+
+              if (isTenant)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.calendar_month,
+                      color: Colors.blue,
+                    ),
+                    title: const Text('My Inspection Requests'),
+                    subtitle: const Text(
+                      'Track your inspection request status',
+                    ),
+                    trailing: const Icon(
+                      Icons.arrow_forward_ios,
+                      size: 18,
+                    ),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                          const MyInspectionRequestsScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+
+
+
 
               Card(
                 child: ListTile(
@@ -334,12 +484,40 @@ class ProfileScreen extends StatelessWidget {
 
               ElevatedButton.icon(
                 onPressed: () async {
-                  await FirebaseAuth.instance.signOut();
+  final shouldLogout = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) {
+      return AlertDialog(
+        title: const Text('Logout'),
+        content: const Text(
+          'Are you sure you want to logout of your HomeLink account?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext, false);
+            },
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(dialogContext, true);
+            },
+            child: const Text('Logout'),
+          ),
+        ],
+      );
+    },
+  );
 
-                  if (context.mounted) {
-                    Navigator.pop(context);
-                  }
-                },
+  if (shouldLogout != true) return;
+
+  await FirebaseAuth.instance.signOut();
+
+  if (!context.mounted) return;
+
+  Navigator.pop(context);
+},
                 icon: const Icon(Icons.logout),
                 label: const Text("Logout"),
                 style: ElevatedButton.styleFrom(

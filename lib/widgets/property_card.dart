@@ -21,6 +21,51 @@ class PropertyCard extends StatefulWidget {
 class _PropertyCardState extends State<PropertyCard> {
   final FirestoreService firestoreService = FirestoreService();
 
+
+  Widget _buildImagePlaceholder() {
+    return Container(
+      height: 180,
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFFEAF3FF),
+            Color(0xFFD5E6FA),
+          ],
+        ),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(
+            Icons.home_work_outlined,
+            size: 54,
+            color: Color(0xFF268FE8),
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'HomeLink',
+            style: TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF1769AA),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Property photo coming soon',
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.blueGrey.shade700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
@@ -43,30 +88,25 @@ class _PropertyCardState extends State<PropertyCard> {
         ),
         child: Column(
           children: [
+
             ClipRRect(
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(15),
               ),
-              child: Image.network(
-                widget.property.images.isNotEmpty
-                    ? widget.property.images.first
-                    : "",
+              child: widget.property.images.isNotEmpty &&
+                  widget.property.images.first.trim().isNotEmpty
+                  ? Image.network(
+                widget.property.images.first,
                 height: 180,
                 width: double.infinity,
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) {
-                  return Container(
-                    height: 180,
-                    width: double.infinity,
-                    color: Colors.grey.shade300,
-                    child: const Icon(
-                      Icons.image_not_supported,
-                      size: 50,
-                    ),
-                  );
+                  return _buildImagePlaceholder();
                 },
-              ),
+              )
+                  : _buildImagePlaceholder(),
             ),
+
 
             Padding(
               padding: const EdgeInsets.all(15),
@@ -79,7 +119,12 @@ class _PropertyCardState extends State<PropertyCard> {
                     children: [
 
                       Text(
-                        PriceFormatter.format(widget.property.price),
+                        PriceFormatter.format(
+                          widget.property.price,
+                          period: widget.property.category == 'Hotel/Lodge'
+                              ? 'Night'
+                              : 'Year',
+                        ),
                         style: const TextStyle(
                           color: Colors.blue,
                           fontSize: 20,

@@ -52,18 +52,35 @@ class _SignupScreenState extends State<SignupScreen> {
       'email': emailController.text.trim(),
       'phone': phoneController.text.trim(),
 
-      // User role
-      'role': selectedRole,
+      // Requested registration role
+      'requestedRole': selectedRole,
 
-      // Account verification status
+      // Only tenants are automatically approved
+      'roleApprovalStatus': selectedRole == 'tenant'
+          ? 'approved'
+          : 'pending',
+
+      // Granted roles
+      // Pending applicants receive tenant access only
+      'role': 'tenant',
+      'roles': ['tenant'],
+      'activeRole': 'tenant',
+
+      // Account verification
       'isVerified': false,
 
       // Account status
       'isActive': true,
 
-      // Date account was created
+      // Approval tracking
+      'approvalRequestedAt': FieldValue.serverTimestamp(),
+      'approvedBy': null,
+      'approvedAt': null,
+
+      // Account creation date
       'createdAt': FieldValue.serverTimestamp(),
     });
+
 
       if (!mounted) return;
 
@@ -179,16 +196,22 @@ class _SignupScreenState extends State<SignupScreen> {
                 border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.account_circle),
               ),
-              items: const [
-                DropdownMenuItem(
-                  value: 'tenant',
-                  child: Text("Tenant"),
-                ),
-                DropdownMenuItem(
-                  value: 'landlord',
-                  child: Text("Landlord"),
-                ),
-              ],
+
+            items: const [
+            DropdownMenuItem(
+            value: 'tenant',
+            child: Text("Tenant"),
+      ),
+        DropdownMenuItem(
+          value: 'landlord',
+          child: Text("Landlord"),
+        ),
+        DropdownMenuItem(
+          value: 'hotel_owner',
+          child: Text("Hotel Owner"),
+        ),
+        ],
+
               onChanged: (value) {
                 if (value != null) {
                   setState(() {

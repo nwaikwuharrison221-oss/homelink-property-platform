@@ -201,9 +201,11 @@ class _MyPropertiesScreenState extends State<MyPropertiesScreen> {
                           ),
                         ),
                         subtitle: Text(
-                          property.available
-                              ? "This property is visible to customers."
-                              : "This property is hidden from customers.",
+                          property.approvalStatus != 'approved'
+                              ? 'Awaiting administrator approval. Not visible to customers.'
+                              : property.available
+                              ? 'Approved and visible to customers.'
+                              : 'Approved but currently unavailable to customers.',
                         ),
                         value: property.available,
                         secondary: Icon(

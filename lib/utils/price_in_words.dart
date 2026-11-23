@@ -1,6 +1,7 @@
+
 class PriceInWords {
-  static String convert(int number) {
-    if (number == 0) return "Zero Naira per Year";
+  static String convert(int number, {String period = 'Year'}) {
+    if (number == 0) return "Zero Naira per $period";
 
     final ones = [
       "",
@@ -75,6 +76,6 @@ class PriceInWords {
       result += convertLessThan1000(number);
     }
 
-    return "${result.trim()} Naira per Year";
+    return "${result.trim()} Naira per $period";
   }
 }

@@ -8,6 +8,8 @@ import '../../services/chat_service.dart';
 import 'chat_screen.dart';
 import '../../utils/price_formatter.dart';
 import '../../utils/price_in_words.dart';
+import 'hotel_booking_screen.dart';
+import '../hotel/hotel_rooms_management_screen.dart';
 
 class PropertyDetailsScreen extends StatelessWidget {
   final Property property;
@@ -16,6 +18,51 @@ class PropertyDetailsScreen extends StatelessWidget {
     super.key,
     required this.property,
   });
+
+
+  Widget _buildImagePlaceholder() {
+    return Container(
+      width: double.infinity,
+      height: 280,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFFEAF3FF),
+            Color(0xFFD5E6FA),
+          ],
+        ),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(
+            Icons.home_work_outlined,
+            size: 64,
+            color: Color(0xFF268FE8),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'HomeLink',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF1769AA),
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            'Property photo coming soon',
+            style: TextStyle(
+              fontSize: 13,
+              color: Colors.blueGrey.shade700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,32 +88,26 @@ class PropertyDetailsScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
 
+
             ClipRRect(
               borderRadius: const BorderRadius.only(
                 bottomLeft: Radius.circular(25),
                 bottomRight: Radius.circular(25),
               ),
-              child: Image.network(
-                property.images.isNotEmpty
-                    ? property.images.first
-                    : "",
+              child: property.images.isNotEmpty &&
+                  property.images.first.trim().isNotEmpty
+                  ? Image.network(
+                property.images.first,
                 width: double.infinity,
                 height: 280,
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) {
-                  return Container(
-                    height: 280,
-                    color: Colors.grey.shade300,
-                    child: const Center(
-                      child: Icon(
-                        Icons.image_not_supported,
-                        size: 60,
-                      ),
-                    ),
-                  );
+                  return _buildImagePlaceholder();
                 },
-              ),
+              )
+                  : _buildImagePlaceholder(),
             ),
+
             Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
@@ -93,25 +134,32 @@ class PropertyDetailsScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      PriceFormatter.format(property.price),
-                      style: const TextStyle(
-                        color: Colors.blue,
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                      ),
+                        PriceFormatter.format(
+                          property.price,
+                          period: property.category == 'Hotel/Lodge'
+                              ? 'Night'
+                              : 'Year',
+                        )
                     ),
                   ),
 
                   const SizedBox(height: 8),
 
+
                   Text(
-                    PriceInWords.convert(property.price),
+                    PriceInWords.convert(
+                      property.price,
+                      period: property.category == 'Hotel/Lodge'
+                          ? 'Night'
+                          : 'Year',
+                    ),
                     style: const TextStyle(
                       fontSize: 14,
                       color: Colors.grey,
                       fontStyle: FontStyle.italic,
                     ),
                   ),
+
 
                   const SizedBox(height: 15),
 
@@ -295,6 +343,34 @@ class PropertyDetailsScreen extends StatelessWidget {
 
                   if (isOwner) ...[
 
+                    if (property.category == 'Hotel/Lodge') ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => HotelRoomsManagementScreen(
+                                  hotelId: property.id,
+                                  hotelName: property.title,
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.meeting_room),
+                          label: const Text('Manage Rooms'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.teal,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 18),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 15),
+                    ],
+
+
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
@@ -370,26 +446,55 @@ class PropertyDetailsScreen extends StatelessWidget {
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
-                        onPressed: () async {
-                          await firestoreService.bookInspection(
-                            propertyId: property.id,
-                            tenantId: currentUserId,
-                            landlordId: property.ownerId,
-                            propertyTitle: property.title,
-                          );
 
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text("Inspection request sent successfully!"),
+                        onPressed: () async {
+                          if (property.category == 'Hotel/Lodge') {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => HotelBookingScreen(
+                                  property: property,
+                                ),
                               ),
                             );
+                          } else {
+                            try {
+                              await firestoreService.bookInspection(
+                                propertyId: property.id,
+                                tenantId: currentUserId,
+                                landlordId: property.ownerId,
+                                propertyTitle: property.title,
+                              );
+
+                              if (!context.mounted) return;
+
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Inspection request sent successfully!'),
+                                ),
+                              );
+                            } catch (e) {
+                              if (!context.mounted) return;
+
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Could not send inspection request: $e'),
+                                ),
+                              );
+                            }
                           }
                         },
-                        icon: const Icon(Icons.calendar_month),
-                        label: const Text(
-                          "Book Inspection",
-                          style: TextStyle(
+
+                        icon: Icon(
+                          property.category == "Hotel/Lodge"
+                              ? Icons.hotel
+                              : Icons.calendar_month,
+                        ),
+                        label: Text(
+                          property.category == "Hotel/Lodge"
+                              ? "Book Room"
+                              : "Book Inspection",
+                          style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
                           ),
@@ -412,16 +517,25 @@ class PropertyDetailsScreen extends StatelessWidget {
                       width: double.infinity,
                       child: OutlinedButton.icon(
                         onPressed: () async {
-                          if (user == null) return;
+                          if (user == null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text("Please log in to contact the owner."),
+                              ),
+                            );
+                            return;
+                          }
 
-                          final chatId = await chatService.createOrGetChat(
-                            landlordId: property.ownerId,
-                            tenantId: user.uid,
-                            propertyId: property.id,
-                            propertyTitle: property.title,
-                          );
+                          try {
+                            final chatId = await chatService.createOrGetChat(
+                              landlordId: property.ownerId,
+                              tenantId: user.uid,
+                              propertyId: property.id,
+                              propertyTitle: property.title,
+                            );
 
-                          if (context.mounted) {
+                            if (!context.mounted) return;
+
                             Navigator.push(
                               context,
                               MaterialPageRoute(
@@ -430,6 +544,14 @@ class PropertyDetailsScreen extends StatelessWidget {
                                   receiverId: property.ownerId,
                                   title: property.title,
                                 ),
+                              ),
+                            );
+                          } catch (e) {
+                            if (!context.mounted) return;
+
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text("Unable to contact owner: $e"),
                               ),
                             );
                           }

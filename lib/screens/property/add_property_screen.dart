@@ -4,7 +4,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../services/firestore_service.dart';
 import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:geolocator/geolocator.dart';
 import 'property_location_map_screen.dart';
 
@@ -163,6 +162,7 @@ ScaffoldMessenger.of(context).showSnackBar(
     }
   }
 
+
   Future<void> openLocationMap() async {
     if (latitude == null || longitude == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -186,13 +186,15 @@ ScaffoldMessenger.of(context).showSnackBar(
       ),
     );
 
+    // Check that this screen is still active after returning from the map.
+    if (!mounted) return;
+
     if (result != null && result is Map<String, dynamic>) {
       setState(() {
         latitude = result['latitude'] as double?;
         longitude = result['longitude'] as double?;
         locationController.text =
-            result['address']?.toString() ??
-                locationController.text;
+            result['address']?.toString() ?? locationController.text;
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
@@ -202,50 +204,36 @@ ScaffoldMessenger.of(context).showSnackBar(
       );
     }
   }
+
+
   Future<void> saveProperty() async {
     if (!_formKey.currentState!.validate()) return;
-
-    if (selectedImage == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please upload a property photo.")),
-      );
-      return;
-    }
 
     setState(() {
       isLoading = true;
     });
 
     try {
-      final currentUser = FirebaseAuth.instance.currentUser!;
+      final currentUser = FirebaseAuth.instance.currentUser;
+
+      if (currentUser == null) {
+        throw Exception("Please sign in before adding a property.");
+      }
 
       final userDoc = await FirebaseFirestore.instance
           .collection("users")
           .doc(currentUser.uid)
           .get();
 
-      final userData = userDoc.data()!;
+      final userData = userDoc.data();
 
-      final storageRef = FirebaseStorage.instance
-          .ref()
-          .child("property_images")
-          .child("${DateTime.now().millisecondsSinceEpoch}.jpg");
-
-      final imageBytes = await selectedImage!.readAsBytes();
-
-      await storageRef.putData(
-        imageBytes,
-        SettableMetadata(
-          contentType: selectedImage!.mimeType ?? "image/jpeg",
-        ),
-      );
-
-      final imageUrl = await storageRef.getDownloadURL();
+      if (userData == null) {
+        throw Exception("Your user profile was not found.");
+      }
 
       await _firestoreService.addProperty({
         "title": titleController.text.trim(),
         "category": selectedCategory,
-
         "location": locationController.text.trim(),
         "latitude": latitude,
         "longitude": longitude,
@@ -254,14 +242,24 @@ ScaffoldMessenger.of(context).showSnackBar(
             ? FieldValue.serverTimestamp()
             : null,
         "locationSource": latitude != null ? "gps" : "manual",
-
-        "price": int.parse(priceController.text),
-        "bedrooms": int.parse(bedroomController.text),
-        "bathrooms": int.parse(bathroomController.text),
+        "price": int.parse(priceController.text.trim()),
+        "bedrooms": int.parse(bedroomController.text.trim()),
+        "bathrooms": int.parse(bathroomController.text.trim()),
         "description": descriptionController.text.trim(),
-        "imageUrl": imageUrl,
-        "images": [imageUrl],
+        "imageUrl": "",
+        "images": <String>[],
         "available": true,
+        "approvalStatus": "pending",
+
+        if (selectedCategory == "Hotel/Lodge") ...{
+          "verificationStatus": "pending",
+          "verificationSubmittedAt": FieldValue.serverTimestamp(),
+          "verificationReviewedAt": null,
+          "verificationReviewedBy": null,
+          "verificationRejectionReason": "",
+          "verificationDocumentsSubmitted": false,
+        },
+
         "ownerId": currentUser.uid,
         "ownerName": userData["fullName"],
         "ownerEmail": userData["email"],
@@ -269,12 +267,21 @@ ScaffoldMessenger.of(context).showSnackBar(
       });
 
       if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Property saved successfully."),
+        ),
+      );
+
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Error: $e")),
+        SnackBar(
+          content: Text("Could not save property: $e"),
+        ),
       );
     } finally {
       if (mounted) {
@@ -285,13 +292,13 @@ ScaffoldMessenger.of(context).showSnackBar(
     }
   }
 
+
   Widget buildField({
     required String label,
     required TextEditingController controller,
     TextInputType keyboard = TextInputType.text,
     int maxLines = 1,
   }) {
-
     return Padding(
       padding: const EdgeInsets.only(bottom: 15),
       child: TextFormField(
@@ -312,8 +319,8 @@ ScaffoldMessenger.of(context).showSnackBar(
         ),
       ),
     );
-
   }
+
 
   @override
   Widget build(BuildContext context) {
@@ -431,7 +438,9 @@ ScaffoldMessenger.of(context).showSnackBar(
                 ),
 
               buildField(
-                label: "Price",
+                label: selectedCategory == "Hotel/Lodge"
+                    ? "Price Per Night"
+                    : "Price",
                 controller: priceController,
                 keyboard: TextInputType.number,
               ),
@@ -568,6 +577,10 @@ ScaffoldMessenger.of(context).showSnackBar(
                   DropdownMenuItem(
                     value: "Duplex",
                     child: Text("Duplex"),
+                  ),
+                  DropdownMenuItem(
+                    value: "Hotel/Lodge",
+                    child: Text("Hotel/Lodge"),
                   ),
                   DropdownMenuItem(
                     value: "Self Contain",

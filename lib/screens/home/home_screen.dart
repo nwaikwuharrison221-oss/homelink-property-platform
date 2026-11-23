@@ -2,13 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../property/add_property_screen.dart';
-import '../../services/firestore_service.dart';
 import '../../main.dart';
 import '../../models/property.dart';
 import '../../widgets/category_card.dart';
 import '../../widgets/property_card.dart';
 import 'inspection_requests_screen.dart';
+import 'package:homelink/screens/notifications_screen.dart';
 import '../../widgets/live_date_time.dart';
+import 'dart:async';
+
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -18,7 +20,6 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final FirestoreService _firestoreService = FirestoreService();
 
   String searchQuery = "";
   String selectedCategory = "";
@@ -32,42 +33,134 @@ class _HomeScreenState extends State<HomeScreen> {
   String? userRole;
   bool isLoadingRole = true;
 
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
+  _roleSubscription;
+
   @override
   void initState() {
     super.initState();
     getUserRole();
   }
 
-  Future<void> getUserRole() async {
+  void getUserRole() {
     final user = FirebaseAuth.instance.currentUser;
 
-    if (user == null) return;
+    debugPrint('HOMELINK ACTIVE ROLE: $userRole');
 
-    final doc = await FirebaseFirestore.instance
+    if (user == null) {
+      setState(() {
+        userRole = 'tenant';
+        isLoadingRole = false;
+      });
+      return;
+    }
+
+    _roleSubscription = FirebaseFirestore.instance
         .collection('users')
         .doc(user.uid)
-        .get();
+        .snapshots()
+        .listen(
+          (doc) {
+        if (!mounted) return;
 
-    if (!mounted) return;
+        final data = doc.data();
 
-    if (doc.exists) {
-      final data = doc.data();
+        final role = data?['activeRole'] ??
+            data?['role'] ??
+            'tenant';
 
-      setState(() {
-        userRole = data?['role'] ?? "tenant";
-        isLoadingRole = false;
-      });
-    } else {
-      setState(() {
-        userRole = "tenant";
-        isLoadingRole = false;
-      });
+        setState(() {
+          userRole = role.toString().toLowerCase();
+          isLoadingRole = false;
+        });
+      },
+      onError: (error) {
+        debugPrint('Error listening to user role: $error');
+
+        if (!mounted) return;
+
+        setState(() {
+          userRole = 'tenant';
+          isLoadingRole = false;
+        });
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _roleSubscription?.cancel();
+    super.dispose();
+  }
+
+
+  Widget _buildCategory(IconData icon, String title) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 10),
+      child: GestureDetector(
+        onTap: () {
+          setState(() {
+            selectedCategory =
+            selectedCategory == title ? '' : title;
+          });
+        },
+        child: CategoryCard(
+          icon: icon,
+          title: title,
+          isSelected: selectedCategory == title,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendTestNotification() async {
+    final currentUser = FirebaseAuth.instance.currentUser;
+
+    if (currentUser == null) return;
+
+    try {
+      await NotificationService().createNotification(
+        userId: currentUser.uid,
+        title: 'HomeLink Test',
+        message: 'Your notification system is working successfully!',
+        type: 'test',
+        relatedId: 'test_001',
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Test notification sent successfully!'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Notification failed: $error')),
+      );
     }
-  } //
+  }
+
 
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
+
+    final propertiesQuery = FirebaseFirestore.instance
+        .collection('properties')
+        .where('approvalStatus', isEqualTo: 'approved')
+        .where('available', isEqualTo: true);
+
+    isLoadingRole || userRole == null
+        ? Stream<QuerySnapshot<Map<String, dynamic>>>.empty()
+        : userRole == 'hotel_owner'
+        ? propertiesQuery
+        .where('category', isEqualTo: 'Hotel/Lodge')
+        .where('verificationStatus', isEqualTo: 'approved')
+        .snapshots()
+        : propertiesQuery.snapshots();
 
     return Scaffold(
       backgroundColor: Colors.grey.shade100,
@@ -79,6 +172,74 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text("HomeLink"),
         centerTitle: true,
         actions: [
+
+          if (user?.uid == 'mJW8tzx2pbeWkitp3sqrO9fNGqQ2')
+            IconButton(
+              tooltip: 'Send test notification',
+              icon: const Icon(Icons.science_outlined),
+              onPressed: _sendTestNotification,
+            ),
+
+          if (user != null)
+            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              key: ValueKey(userRole ?? 'loading'),
+              stream: FirebaseFirestore.instance
+                  .collection('notifications')
+                  .where('userId', isEqualTo: user.uid)
+                  .snapshots(),
+              builder: (context, snapshot) {
+                final unreadCount = snapshot.data?.docs.where(
+                      (doc) => doc.data()['isRead'] != true,
+                ).length ??
+                    0;
+
+                return IconButton(
+                  tooltip: 'Notifications',
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => NotificationsScreen(
+                          userId: user.uid,
+                        ),
+                      ),
+                    );
+                  },
+                  icon: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      const Icon(Icons.notifications_outlined),
+                      if (unreadCount > 0)
+                        Positioned(
+                          right: -6,
+                          top: -5,
+                          child: Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: const BoxDecoration(
+                              color: Colors.red,
+                              shape: BoxShape.circle,
+                            ),
+                            constraints: const BoxConstraints(
+                              minWidth: 17,
+                              minHeight: 17,
+                            ),
+                            child: Text(
+                              unreadCount > 99 ? '99+' : '$unreadCount',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+
           if (userRole == "landlord" ||
               userRole == "agent" ||
               userRole == "admin")
@@ -165,31 +326,6 @@ class _HomeScreenState extends State<HomeScreen> {
             const LiveDateTime(),
 
             const SizedBox(height: 25),
-
-      StreamBuilder<DateTime>(
-        initialData: DateTime.now(),
-        stream: Stream.periodic(
-          const Duration(minutes: 1),
-              (_) => DateTime.now(),
-        ),
-        builder: (context, snapshot) {
-          final hour = (snapshot.data ?? DateTime.now()).hour;
-
-          final greeting = hour < 12
-              ? "Good Morning ☀️"
-              : hour < 17
-              ? "Good Afternoon 🌤️"
-              : "Good Evening 🌙";
-
-          return Text(
-            greeting,
-            style: const TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.bold,
-            ),
-          );
-        },
-      ),
             
             Row(
               children: [
@@ -423,117 +559,52 @@ class _HomeScreenState extends State<HomeScreen> {
 
             const SizedBox(height: 15),
 
+
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
-                children: [
+                children: userRole == 'hotel_owner'
+                    ? [
                   GestureDetector(
                     onTap: () {
                       setState(() {
-                        if (selectedCategory == "Apartment") {
-                          selectedCategory = "";
-                        } else {
-                          selectedCategory = "Apartment";
-                        }
-                      });
-                    },
-                    child: CategoryCard(
-                      icon: Icons.apartment,
-                      title: "Apartment",
-                      isSelected: selectedCategory == "Apartment",
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-
-                  GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        if (selectedCategory == "Duplex") {
-                          selectedCategory = "";
-                        } else {
-                          selectedCategory = "Duplex";
-                        }
-                      });
-                    },
-                    child: CategoryCard(
-                      icon: Icons.house,
-                      title: "Duplex",
-                      isSelected: selectedCategory == "Duplex",
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-
-                  GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        if (selectedCategory == "Hotel/Lodge") {
-                          selectedCategory = "";
-                        } else {
-                          selectedCategory = "Hotel/Lodge";
-                        }
+                        selectedCategory =
+                        selectedCategory == 'Hotel/Lodge'
+                            ? ''
+                            : 'Hotel/Lodge';
                       });
                     },
                     child: CategoryCard(
                       icon: Icons.hotel,
-                      title: "Hotel/Lodge",
-                      isSelected: selectedCategory == "Hotel/Lodge",
+                      title: 'Hotel/Lodge',
+                      isSelected: selectedCategory == 'Hotel/Lodge',
                     ),
                   ),
-
-                  const SizedBox(width: 10),
-
-                  GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        if (selectedCategory == "Self Contain") {
-                          selectedCategory = "";
-                        } else {
-                          selectedCategory = "Self Contain";
-                        }
-                      });
-                    },
-                    child: CategoryCard(
-                      icon: Icons.home,
-                      title: "Self Contain",
-                      isSelected: selectedCategory == "Self Contain",
-                    ),
+                ]
+                    : [
+                  _buildCategory(
+                    Icons.apartment,
+                    'Apartment',
                   ),
-                  const SizedBox(width: 10),
-
-                  GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        if (selectedCategory == "Shop") {
-                          selectedCategory = "";
-                        } else {
-                          selectedCategory = "Shop";
-                        }
-                      });
-                    },
-                    child: CategoryCard(
-                      icon: Icons.store,
-                      title: "Shop",
-                      isSelected: selectedCategory == "Shop",
-                    ),
+                  _buildCategory(
+                    Icons.house,
+                    'Duplex',
                   ),
-
-                  const SizedBox(width: 10),
-
-                  GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        if (selectedCategory == "Office") {
-                          selectedCategory = "";
-                        } else {
-                          selectedCategory = "Office";
-                        }
-                      });
-                    },
-                    child: CategoryCard(
-                      icon: Icons.business,
-                      title: "Office",
-                      isSelected: selectedCategory == "Office",
-                    ),
+                  _buildCategory(
+                    Icons.hotel,
+                    'Hotel/Lodge',
+                  ),
+                  _buildCategory(
+                    Icons.home,
+                    'Self Contain',
+                  ),
+                  _buildCategory(
+                    Icons.store,
+                    'Shop',
+                  ),
+                  _buildCategory(
+                    Icons.business,
+                    'Office',
                   ),
                 ],
               ),
@@ -548,8 +619,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
             const SizedBox(height: 15),
 
-            StreamBuilder<QuerySnapshot>(
-              stream: _firestoreService.getProperties(),
+            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance
+                  .collection('properties')
+                  .where('approvalStatus', isEqualTo: 'approved')
+                  .where('available', isEqualTo: true)
+                  .snapshots(),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
@@ -563,17 +638,34 @@ class _HomeScreenState extends State<HomeScreen> {
                   return const Text("No properties found");
                 }
 
+
+                debugPrint(
+                  "HOMELINK FIRESTORE DOCUMENTS: ${
+                      snapshot.data!.docs.map((doc) {
+                        final data = doc.data();
+
+                        return {
+                          'id': doc.id,
+                          'title': data['title'],
+                          'category': data['category'],
+                          'available': data['available'],
+                        };
+                      }).toList()
+                  }",
+                );
+
+
                 final properties = snapshot.data!.docs
                     .map(
                       (doc) => Property.fromFirestore(
-                        doc.id,
-                        doc.data() as Map<String, dynamic>,
-                      ),
-                    )
+                    doc.id,
+                    doc.data(),
+                  ),
+                )
                     .where((property) {
-                      if (!property.available) {
-                        return false;
-                      }
+                  if (!property.available) {
+                    return false;
+                  }
 
                       final matchesSearch =
                           searchQuery.isEmpty ||
@@ -591,9 +683,14 @@ class _HomeScreenState extends State<HomeScreen> {
                           property.bedrooms.toString().contains(searchQuery) ||
                           property.bathrooms.toString().contains(searchQuery);
 
+
                       final matchesCategory =
                           selectedCategory.isEmpty ||
-                          property.category == selectedCategory;
+                              (selectedCategory == "Hotel/Lodge"
+                                  ? ["Hotel/Lodge", "Hotel", "Lodge"].contains(
+                                property.category.trim(),
+                              )
+                                  : property.category.trim() == selectedCategory);
 
                       final matchesBedrooms =
                           selectedBedrooms == null ||

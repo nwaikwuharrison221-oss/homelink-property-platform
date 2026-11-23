@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../screens/email_verification_screen.dart';
 import '../../services/auth_service.dart';
 import '../main_navigation.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -43,6 +44,29 @@ class _LoginScreenState extends State<LoginScreen> {
       await userCredential.user!.reload();
 
       final user = FirebaseAuth.instance.currentUser;
+
+      debugPrint('HomeLink signed-in UID: ${user?.uid}');
+      debugPrint('HomeLink signed-in email: ${user?.email}');
+
+      if (user != null) {
+        final userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get();
+
+        final userData = userDoc.data();
+
+        if (!userDoc.exists || userData == null) {
+          throw Exception(
+            'Your HomeLink profile was not found. Please contact support.',
+          );
+        }
+
+        final activeRole = userData['activeRole'] ??
+            userData['role'] ??
+            'tenant';
+        debugPrint('HomeLink active role: $activeRole');
+      }
 
       if (!mounted) return;
 

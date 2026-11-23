@@ -6,6 +6,9 @@ class AuthService {
   // Current User
   User? get currentUser => _auth.currentUser;
 
+  // Get the current user's UID for debugging
+  String? get currentUserId => _auth.currentUser?.uid;
+
   // Login
   Future<UserCredential> login({
     required String email,

@@ -53,7 +53,12 @@ class AccountInformationScreen extends StatelessWidget {
           final fullName = data['fullName'] ?? 'Not provided';
           final email = data['email'] ?? user.email ?? 'Not provided';
           final phone = data['phone'] ?? 'Not provided';
-          final role = data['role'] ?? 'tenant';
+          final role = data['activeRole'] ??
+              data['role'] ??
+              (data['roles'] is List &&
+                  (data['roles'] as List).isNotEmpty
+                  ? (data['roles'] as List).first
+                  : 'tenant');
           final isActive = data['isActive'] ?? false;
           final isVerified = data['isVerified'] ?? false;
 

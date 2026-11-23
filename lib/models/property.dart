@@ -1,3 +1,4 @@
+
 class Property {
   final String id;
   final String title;
@@ -10,6 +11,7 @@ class Property {
   final String description;
   final String category;
   final bool available;
+  final String approvalStatus;
 
   const Property({
     required this.id,
@@ -23,6 +25,7 @@ class Property {
     required this.description,
     required this.category,
     this.available = true,
+    this.approvalStatus = 'pending',
   });
 
   factory Property.fromFirestore(
@@ -32,11 +35,11 @@ class Property {
     return Property(
       id: id,
       title: data['title'] ?? '',
-      price: data['price'] ?? 0,
+      price: (data['price'] as num?)?.toInt() ?? 0,
       location: data['location'] ?? '',
       category: data['category'] ?? '',
-      bedrooms: data['bedrooms'] ?? 0,
-      bathrooms: data['bathrooms'] ?? 0,
+      bedrooms: (data['bedrooms'] as num?)?.toInt() ?? 0,
+      bathrooms: (data['bathrooms'] as num?)?.toInt() ?? 0,
       images: (data['images'] is List &&
           (data['images'] as List).isNotEmpty)
           ? List<String>.from(data['images'])
@@ -44,8 +47,10 @@ class Property {
           ? [data['imageUrl'].toString()]
           : []),
       description: data['description'] ?? '',
-      ownerId: data["ownerId"] ?? "",
+      ownerId: data['ownerId'] ?? '',
       available: data['available'] ?? true,
+      approvalStatus:
+      (data['approvalStatus'] ?? 'pending').toString(),
     );
   }
 }
