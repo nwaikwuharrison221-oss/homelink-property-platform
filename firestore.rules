@@ -1,0 +1,638 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ==========================================
+    // AUTHENTICATION AND ADMINISTRATOR
+    // ==========================================
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // First trusted HomeLink administrator.
+    function isAdmin() {
+      return signedIn()
+          && request.auth.uid ==
+              'mJW8tzx2pbeWkitp3sqrO9fNGqQ2';
+    }
+
+    function userExists(userId) {
+      return exists(
+        /databases/$(database)/documents/users/$(userId)
+      );
+    }
+
+    function userData(userId) {
+      return get(
+        /databases/$(database)/documents/users/$(userId)
+      ).data;
+    }
+
+    function hasApprovedRole(userId, requiredRole) {
+      return userExists(userId)
+          && userData(userId).get('isActive', true) == true
+          && userData(userId).get(
+              'roleApprovalStatus', ''
+          ) == 'approved'
+          && userData(userId).get('roles', []) is list
+          && requiredRole in userData(userId).get(
+              'roles', []
+          );
+    }
+
+    function canManageProperties(userId) {
+      return isAdmin()
+          || hasApprovedRole(userId, 'landlord')
+          || hasApprovedRole(userId, 'agent');
+    }
+
+    function canManageHotels(userId) {
+      return isAdmin()
+          || hasApprovedRole(userId, 'hotel_owner');
+    }
+
+    // ==========================================
+    // CHAT HELPERS
+    // ==========================================
+
+    function isChatParticipant(chatId) {
+      return signedIn()
+          && request.auth.uid in get(
+            /databases/$(database)/documents/chats/$(chatId)
+          ).data.participants;
+    }
+
+    function isInspectionParticipant(data) {
+      return signedIn() && (
+        data.get('tenantId', '') == request.auth.uid ||
+        data.get('landlordId', '') == request.auth.uid ||
+        data.get('ownerId', '') == request.auth.uid
+      );
+    }
+
+    // ==========================================
+    // USER PROFILES
+    // ==========================================
+
+    match /users/{userId} {
+
+      // Public signup creates tenant access only.
+      allow create: if signedIn()
+          && request.auth.uid == userId
+          && request.resource.data.role == 'tenant'
+          && request.resource.data.roles == ['tenant']
+          && request.resource.data.activeRole == 'tenant'
+          && request.resource.data.requestedRole
+              in ['tenant', 'landlord', 'hotel_owner']
+          && request.resource.data.roleApprovalStatus ==
+              (
+                request.resource.data.requestedRole == 'tenant'
+                    ? 'approved'
+                    : 'pending'
+              );
+
+      allow read: if signedIn()
+          && (
+            request.auth.uid == userId ||
+            isAdmin()
+          );
+
+      // Only administrators can change role approvals.
+      allow update: if isAdmin()
+          || (
+            signedIn()
+            && request.auth.uid == userId
+            && !request.resource.data.diff(resource.data)
+                .affectedKeys()
+                .hasAny([
+                  'role',
+                  'roles',
+                  'activeRole',
+                  'requestedRole',
+                  'roleApprovalStatus',
+                  'approvedBy',
+                  'approvedAt',
+                  'isActive',
+                  'isAdmin'
+                ])
+          );
+
+      allow delete: if signedIn()
+          && (
+            request.auth.uid == userId ||
+            isAdmin()
+          );
+
+      // User-owned subcollections.
+      match /{document=**} {
+        allow read, write: if signedIn()
+            && (
+              request.auth.uid == userId ||
+              isAdmin()
+            );
+      }
+    }
+
+    // ==========================================
+    // PROPERTY LISTINGS
+    // ==========================================
+
+    match /properties/{propertyId} {
+
+     allow read: if isAdmin()
+    || (
+      signedIn()
+      && resource.data.ownerId == request.auth.uid
+    )
+    || (
+      signedIn()
+      && resource.data.get('approvalStatus', '') == 'approved'
+      && resource.data.get('available', false) == true
+    );
+
+      // Approved landlords/agents create normal
+      // properties. Approved hotel owners create hotels.
+      // All new listings must start pending.
+      allow create: if signedIn()
+          && request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.approvalStatus == 'pending'
+          && (
+            (
+              request.resource.data.category == 'Hotel/Lodge'
+              && canManageHotels(request.auth.uid)
+            )
+            ||
+            (
+              request.resource.data.category != 'Hotel/Lodge'
+              && canManageProperties(request.auth.uid)
+            )
+          );
+
+      // Owners cannot change their listing category,
+      // ownership or approval status.
+      allow update: if isAdmin()
+          || (
+            signedIn()
+            && resource.data.ownerId == request.auth.uid
+            && request.resource.data.ownerId == resource.data.ownerId
+            && request.resource.data.category == resource.data.category
+            && request.resource.data.approvalStatus ==
+                resource.data.approvalStatus
+            && (
+              (
+                resource.data.category == 'Hotel/Lodge'
+                && canManageHotels(request.auth.uid)
+              )
+              ||
+              (
+                resource.data.category != 'Hotel/Lodge'
+                && canManageProperties(request.auth.uid)
+              )
+            )
+          );
+
+      allow delete: if isAdmin()
+          || (
+            signedIn()
+            && resource.data.ownerId == request.auth.uid
+            && (
+              (
+                resource.data.category == 'Hotel/Lodge'
+                && canManageHotels(request.auth.uid)
+              )
+              ||
+              (
+                resource.data.category != 'Hotel/Lodge'
+                && canManageProperties(request.auth.uid)
+              )
+            )
+          );
+    }
+
+    // ==========================================
+    // FAVOURITES
+    // ==========================================
+
+    match /favorites/{favoriteId} {
+
+      allow create: if signedIn()
+          && request.resource.data.userId == request.auth.uid;
+
+      allow read, update, delete: if signedIn()
+          && resource.data.userId == request.auth.uid;
+    }
+
+    // ==========================================
+    // CHATS
+    // ==========================================
+
+    match /chats/{chatId} {
+
+      allow create: if signedIn()
+          && request.resource.data.participants is list
+          && request.resource.data.participants.size() == 2
+          && request.auth.uid in request.resource.data.participants
+          && request.resource.data.landlordId in
+              request.resource.data.participants
+          && request.resource.data.tenantId in
+              request.resource.data.participants;
+
+      allow read: if signedIn()
+          && request.auth.uid in resource.data.participants;
+
+      allow update: if signedIn()
+          && request.auth.uid in resource.data.participants
+          && request.resource.data.participants ==
+              resource.data.participants
+          && request.resource.data.landlordId ==
+              resource.data.landlordId
+          && request.resource.data.tenantId ==
+              resource.data.tenantId
+          && request.resource.data.propertyId ==
+              resource.data.propertyId;
+
+      allow delete: if signedIn()
+          && request.auth.uid in resource.data.participants;
+
+      match /messages/{messageId} {
+
+        allow read: if isChatParticipant(chatId);
+
+        allow create: if isChatParticipant(chatId)
+            && request.resource.data.senderId == request.auth.uid
+            && request.resource.data.receiverId in get(
+              /databases/$(database)/documents/chats/$(chatId)
+            ).data.participants;
+
+        allow update: if isChatParticipant(chatId)
+            && resource.data.receiverId == request.auth.uid
+            && request.resource.data.diff(resource.data)
+                .affectedKeys().hasOnly(['isRead']);
+
+        allow delete: if isChatParticipant(chatId)
+            && resource.data.senderId == request.auth.uid;
+      }
+    }
+
+    // ==========================================
+    // INSPECTION REQUESTS
+    // ==========================================
+
+    match /inspection_requests/{requestId} {
+
+      allow create: if signedIn()
+          && request.resource.data.tenantId == request.auth.uid;
+
+      allow read: if isInspectionParticipant(resource.data)
+          || isAdmin();
+
+      allow update: if isAdmin()
+          || (
+            signedIn()
+            && resource.data.landlordId == request.auth.uid
+            && canManageProperties(request.auth.uid)
+            && request.resource.data.diff(resource.data)
+                .affectedKeys().hasOnly(['status'])
+            && request.resource.data.status
+                in ['Approved', 'Rejected']
+          );
+
+      allow delete: if isAdmin();
+    }
+
+    // ==========================================
+    // HOTEL BOOKINGS
+    // ==========================================
+
+    match /hotel_bookings/{bookingId} {
+
+      function hotelData(propertyId) {
+        return get(
+          /databases/$(database)/documents/properties/$(propertyId)
+        ).data;
+      }
+
+      function roomData(roomId) {
+        return get(
+          /databases/$(database)/documents/hotel_rooms/$(roomId)
+        ).data;
+      }
+
+      // Tenants can request rooms only from approved hotels.
+      allow create: if signedIn()
+          && request.resource.data.keys().hasAll([
+            'tenantId',
+            'landlordId',
+            'propertyId',
+            'roomId',
+            'propertyTitle',
+            'propertyLocation',
+            'checkIn',
+            'checkOut',
+            'nights',
+            'pricePerNight',
+            'totalPrice',
+            'status',
+            'createdAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'tenantId',
+            'landlordId',
+            'propertyId',
+            'roomId',
+            'propertyTitle',
+            'propertyLocation',
+            'checkIn',
+            'checkOut',
+            'nights',
+            'pricePerNight',
+            'totalPrice',
+            'status',
+            'createdAt'
+          ])
+          && request.resource.data.tenantId == request.auth.uid
+          && request.resource.data.landlordId is string
+          && request.resource.data.landlordId != request.auth.uid
+          && request.resource.data.propertyId is string
+          && exists(
+            /databases/$(database)/documents/properties/$(request.resource.data.propertyId)
+          )
+          && hotelData(request.resource.data.propertyId).ownerId
+              == request.resource.data.landlordId
+          && hotelData(request.resource.data.propertyId).category
+              == 'Hotel/Lodge'
+          && hotelData(request.resource.data.propertyId).approvalStatus
+              == 'approved'
+          && hasApprovedRole(
+            request.resource.data.landlordId,
+            'hotel_owner'
+          )
+          && request.resource.data.roomId is string
+          && exists(
+            /databases/$(database)/documents/hotel_rooms/$(request.resource.data.roomId)
+          )
+          && roomData(request.resource.data.roomId).hotelId
+              == request.resource.data.propertyId
+          && roomData(request.resource.data.roomId).available == true
+          && roomData(request.resource.data.roomId).pricePerNight
+              == request.resource.data.pricePerNight
+          && request.resource.data.propertyTitle is string
+          && request.resource.data.propertyLocation is string
+          && request.resource.data.checkIn is timestamp
+          && request.resource.data.checkOut is timestamp
+          && request.resource.data.checkOut >
+              request.resource.data.checkIn
+          && request.resource.data.nights is int
+          && request.resource.data.nights > 0
+          && request.resource.data.pricePerNight is int
+          && request.resource.data.pricePerNight >= 0
+          && request.resource.data.totalPrice is int
+          && request.resource.data.totalPrice ==
+              request.resource.data.nights *
+              request.resource.data.pricePerNight
+          && request.resource.data.createdAt is timestamp
+          && request.resource.data.status == 'Pending';
+
+      allow read: if signedIn()
+          && (
+            resource.data.tenantId == request.auth.uid ||
+            resource.data.landlordId == request.auth.uid ||
+            isAdmin()
+          );
+
+      // Only pending bookings can be approved or rejected.
+      allow update: if signedIn()
+          && resource.data.status == 'Pending'
+          && request.resource.data.diff(resource.data)
+              .affectedKeys().hasOnly([
+                'status',
+                'updatedAt'
+              ])
+          && request.resource.data.status in [
+            'ApprovedAwaitingPayment',
+            'Rejected'
+          ]
+          && (
+            isAdmin()
+            ||
+            (
+              resource.data.landlordId == request.auth.uid
+              && canManageHotels(request.auth.uid)
+            )
+          );
+
+      allow delete: if false;
+    }
+
+    // ==========================================
+    // INDIVIDUAL HOTEL ROOMS
+    // ==========================================
+
+    match /hotel_rooms/{roomId} {
+
+      function hotelExists(hotelId) {
+        return hotelId is string
+            && exists(
+              /databases/$(database)/documents/properties/$(hotelId)
+            );
+      }
+
+      function hotelIsValid(hotelId) {
+        return hotelExists(hotelId)
+            && get(
+              /databases/$(database)/documents/properties/$(hotelId)
+            ).data.category == 'Hotel/Lodge';
+      }
+
+      function ownsHotel(hotelId) {
+        return signedIn()
+            && hotelIsValid(hotelId)
+            && get(
+              /databases/$(database)/documents/properties/$(hotelId)
+            ).data.ownerId == request.auth.uid;
+      }
+
+      // Hotel owners may prepare rooms before hotel approval.
+      // Public booking eligibility is still controlled separately.
+      function canManageHotel(hotelId) {
+        return hotelIsValid(hotelId)
+            && (
+              isAdmin()
+              ||
+              (
+                ownsHotel(hotelId)
+                && canManageHotels(request.auth.uid)
+              )
+            );
+      }
+
+      function canViewHotelRooms(hotelId) {
+        return signedIn()
+            && hotelIsValid(hotelId)
+            && (
+              isAdmin()
+              ||
+              (
+                ownsHotel(hotelId)
+                && canManageHotels(request.auth.uid)
+              )
+              ||
+              get(
+                /databases/$(database)/documents/properties/$(hotelId)
+              ).data.approvalStatus == 'approved'
+            );
+      }
+
+      function validRoom(data) {
+        return data.keys().hasOnly([
+              'hotelId',
+              'roomNumber',
+              'roomType',
+              'pricePerNight',
+              'images',
+              'description',
+              'available',
+              'createdAt',
+              'updatedAt'
+            ])
+            && data.keys().hasAll([
+              'hotelId',
+              'roomNumber',
+              'roomType',
+              'pricePerNight',
+              'images',
+              'description',
+              'available',
+              'createdAt'
+            ])
+            && data.hotelId is string
+            && data.roomNumber is string
+            && data.roomType is string
+            && data.pricePerNight is int
+            && data.pricePerNight >= 0
+            && data.images is list
+            && data.description is string
+            && data.available is bool;
+      }
+
+      allow read: if canViewHotelRooms(resource.data.hotelId);
+
+      allow create: if signedIn()
+          && validRoom(request.resource.data)
+          && request.resource.data.available == true
+          && canManageHotel(request.resource.data.hotelId);
+
+      allow update: if signedIn()
+          && canManageHotel(resource.data.hotelId)
+          && validRoom(request.resource.data)
+          && request.resource.data.hotelId == resource.data.hotelId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.diff(resource.data)
+              .affectedKeys()
+              .hasOnly([
+                'roomNumber',
+                'roomType',
+                'pricePerNight',
+                'images',
+                'description',
+                'available',
+                'updatedAt'
+              ]);
+
+      allow delete: if signedIn()
+          && canManageHotel(resource.data.hotelId);
+    }
+
+
+    // ==========================================
+    // NOTIFICATIONS
+    // ==========================================
+
+    match /notifications/{notificationId} {
+
+      // Users can read only their own notifications.
+      // The administrator can read all notifications.
+      allow read: if signedIn()
+          && (
+            resource.data.userId == request.auth.uid
+            || isAdmin()
+          );
+
+      // Initially, only the trusted administrator
+      // can create notifications.
+
+allow create: if isAdmin()
+    || (
+      signedIn()
+      && request.resource.data.keys().hasAll([
+        'userId',
+        'createdBy',
+        'title',
+        'message',
+        'type',
+        'relatedId',
+        'isRead',
+        'createdAt'
+      ])
+      && request.resource.data.keys().hasOnly([
+        'userId',
+        'createdBy',
+        'title',
+        'message',
+        'type',
+        'relatedId',
+        'isRead',
+        'createdAt'
+      ])
+      && request.resource.data.createdBy == request.auth.uid
+      && request.resource.data.userId is string
+      && request.resource.data.type in [
+        'hotel_booking_approved',
+        'hotel_booking_rejected'
+      ]
+      && request.resource.data.isRead == false
+      && request.resource.data.createdAt == request.time
+      && exists(
+        /databases/$(database)/documents/hotel_bookings/$(request.resource.data.relatedId)
+      )
+      && get(
+        /databases/$(database)/documents/hotel_bookings/$(request.resource.data.relatedId)
+      ).data.landlordId == request.auth.uid
+      && get(
+        /databases/$(database)/documents/hotel_bookings/$(request.resource.data.relatedId)
+      ).data.tenantId == request.resource.data.userId
+      && get(
+        /databases/$(database)/documents/hotel_bookings/$(request.resource.data.relatedId)
+      ).data.status == (
+        request.resource.data.type == 'hotel_booking_approved'
+            ? 'ApprovedAwaitingPayment'
+            : 'Rejected'
+      )
+      && canManageHotels(request.auth.uid)
+    );
+
+      // Users can only mark their own unread
+      // notifications as read.
+      allow update: if signedIn()
+          && resource.data.userId == request.auth.uid
+          && resource.data.isRead == false
+          && request.resource.data.isRead == true
+          && request.resource.data.diff(resource.data)
+              .affectedKeys().hasOnly(['isRead']);
+
+      // Only the administrator can delete notifications.
+      allow delete: if isAdmin();
+    }
+
+    // ==========================================
+    // DENY UNSPECIFIED COLLECTIONS
+    // ==========================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
