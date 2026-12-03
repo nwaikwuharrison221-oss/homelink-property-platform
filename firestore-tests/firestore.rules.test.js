@@ -213,4 +213,103 @@ describe("HomeLink Firestore Security Rules", () => {
         isRead: false,
       })
     );
-  });});
+  });
+  test("The receiver can mark an unread message as read", async () => {
+    const db = testEnv.authenticatedContext(OTHER_UID).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const adminDb = context.firestore();
+
+      await setDoc(doc(adminDb, "chats", "chat-read-001"), {
+        participants: [USER_UID, OTHER_UID],
+        landlordId: OTHER_UID,
+        tenantId: USER_UID,
+        propertyId: "property-001",
+      });
+
+      await setDoc(
+        doc(adminDb, "chats", "chat-read-001", "messages", "message-001"),
+        {
+          senderId: USER_UID,
+          receiverId: OTHER_UID,
+          message: "Hello",
+          timestamp: new Date(),
+          isRead: false,
+        }
+      );
+    });
+
+    await assertSucceeds(
+      updateDoc(
+        doc(db, "chats", "chat-read-001", "messages", "message-001"),
+        { isRead: true }
+      )
+    );
+  });
+
+  test("The receiver cannot mark a read message as unread", async () => {
+    const db = testEnv.authenticatedContext(OTHER_UID).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const adminDb = context.firestore();
+
+      await setDoc(doc(adminDb, "chats", "chat-read-002"), {
+        participants: [USER_UID, OTHER_UID],
+        landlordId: OTHER_UID,
+        tenantId: USER_UID,
+        propertyId: "property-001",
+      });
+
+      await setDoc(
+        doc(adminDb, "chats", "chat-read-002", "messages", "message-002"),
+        {
+          senderId: USER_UID,
+          receiverId: OTHER_UID,
+          message: "Hello",
+          timestamp: new Date(),
+          isRead: true,
+        }
+      );
+    });
+
+    await assertFails(
+      updateDoc(
+        doc(db, "chats", "chat-read-002", "messages", "message-002"),
+        { isRead: false }
+      )
+    );
+  });
+
+  test("The sender cannot mark their own message as read", async () => {
+    const db = testEnv.authenticatedContext(USER_UID).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const adminDb = context.firestore();
+
+      await setDoc(doc(adminDb, "chats", "chat-read-003"), {
+        participants: [USER_UID, OTHER_UID],
+        landlordId: OTHER_UID,
+        tenantId: USER_UID,
+        propertyId: "property-001",
+      });
+
+      await setDoc(
+        doc(adminDb, "chats", "chat-read-003", "messages", "message-003"),
+        {
+          senderId: USER_UID,
+          receiverId: OTHER_UID,
+          message: "Hello",
+          timestamp: new Date(),
+          isRead: false,
+        }
+      );
+    });
+
+    await assertFails(
+      updateDoc(
+        doc(db, "chats", "chat-read-003", "messages", "message-003"),
+        { isRead: true }
+      )
+    );
+  });
+});

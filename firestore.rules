@@ -275,8 +275,10 @@ service cloud.firestore {
             ).data.participants
             && request.resource.data.receiverId != request.auth.uid;
 
-        allow update: if isChatParticipant(chatId)
+                allow update: if isChatParticipant(chatId)
             && resource.data.receiverId == request.auth.uid
+            && resource.data.isRead == false
+            && request.resource.data.isRead == true
             && request.resource.data.diff(resource.data)
                 .affectedKeys().hasOnly(['isRead']);
 
