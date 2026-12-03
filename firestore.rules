@@ -268,11 +268,12 @@ service cloud.firestore {
 
         allow read: if isChatParticipant(chatId);
 
-        allow create: if isChatParticipant(chatId)
+                allow create: if isChatParticipant(chatId)
             && request.resource.data.senderId == request.auth.uid
             && request.resource.data.receiverId in get(
               /databases/$(database)/documents/chats/$(chatId)
-            ).data.participants;
+            ).data.participants
+            && request.resource.data.receiverId != request.auth.uid;
 
         allow update: if isChatParticipant(chatId)
             && resource.data.receiverId == request.auth.uid

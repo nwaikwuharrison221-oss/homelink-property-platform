@@ -146,4 +146,71 @@ describe("HomeLink Firestore Security Rules", () => {
       })
     );
   });
-});
+  test("A chat participant can send a message to the other participant", async () => {
+    const db = testEnv.authenticatedContext(USER_UID).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", "chat-001"), {
+        participants: [USER_UID, OTHER_UID],
+        landlordId: OTHER_UID,
+        tenantId: USER_UID,
+        propertyId: "property-001",
+      });
+    });
+
+    await assertSucceeds(
+      setDoc(doc(db, "chats", "chat-001", "messages", "message-001"), {
+        senderId: USER_UID,
+        receiverId: OTHER_UID,
+        message: "Hello",
+        timestamp: new Date(),
+        isRead: false,
+      })
+    );
+  });
+
+  test("A user cannot send a message to themselves", async () => {
+    const db = testEnv.authenticatedContext(USER_UID).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", "chat-002"), {
+        participants: [USER_UID, OTHER_UID],
+        landlordId: OTHER_UID,
+        tenantId: USER_UID,
+        propertyId: "property-001",
+      });
+    });
+
+    await assertFails(
+      setDoc(doc(db, "chats", "chat-002", "messages", "message-002"), {
+        senderId: USER_UID,
+        receiverId: USER_UID,
+        message: "Hello myself",
+        timestamp: new Date(),
+        isRead: false,
+      })
+    );
+  });
+
+  test("A user cannot impersonate another chat participant", async () => {
+    const db = testEnv.authenticatedContext(USER_UID).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "chats", "chat-003"), {
+        participants: [USER_UID, OTHER_UID],
+        landlordId: OTHER_UID,
+        tenantId: USER_UID,
+        propertyId: "property-001",
+      });
+    });
+
+    await assertFails(
+      setDoc(doc(db, "chats", "chat-003", "messages", "message-003"), {
+        senderId: OTHER_UID,
+        receiverId: USER_UID,
+        message: "Impersonation attempt",
+        timestamp: new Date(),
+        isRead: false,
+      })
+    );
+  });});
