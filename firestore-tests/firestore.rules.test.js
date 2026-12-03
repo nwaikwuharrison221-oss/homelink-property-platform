@@ -129,4 +129,21 @@ describe("HomeLink Firestore Security Rules", () => {
       deleteDoc(doc(db, "users", OTHER_UID))
     );
   });
+
+  test("A user cannot change ownership of a favourite", async () => {
+    const db = testEnv.authenticatedContext(USER_UID).firestore();
+
+    await assertSucceeds(
+      setDoc(doc(db, "favorites", "favorite-001"), {
+        userId: USER_UID,
+        propertyId: "property-001",
+      })
+    );
+
+    await assertFails(
+      updateDoc(doc(db, "favorites", "favorite-001"), {
+        userId: OTHER_UID,
+      })
+    );
+  });
 });
