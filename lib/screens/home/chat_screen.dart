@@ -124,13 +124,32 @@ void dispose() {
                               : Colors.grey.shade300,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Text(
-                          data["message"] ?? "",
-                          style: TextStyle(
-                            color: isMine
-                                ? Colors.white
-                                : Colors.black,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                data["message"] ?? "",
+                                style: TextStyle(
+                                  color: isMine
+                                      ? Colors.white
+                                      : Colors.black,
+                                ),
+                              ),
+                            ),
+
+                            if (isMine) ...[
+                              const SizedBox(width: 8),
+
+                              Icon(
+                                Icons.done_all,
+                                size: 16,
+                                color: data["isRead"] == true
+                                    ? Colors.lightBlueAccent
+                                    : Colors.white70,
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     );
