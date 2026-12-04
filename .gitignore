@@ -55,3 +55,6 @@ app.*.map.json
 .env
 .env.*
 service-account*.json
+
+# Local Firebase backup
+/firebase.json.backup
