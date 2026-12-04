@@ -312,4 +312,73 @@ describe("HomeLink Firestore Security Rules", () => {
       )
     );
   });
+
+  test("A non-participant cannot mark a message as read", async () => {
+    const outsiderDb = testEnv.authenticatedContext("test-user-003").firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const adminDb = context.firestore();
+
+      await setDoc(doc(adminDb, "chats", "chat-read-004"), {
+        participants: [USER_UID, OTHER_UID],
+        landlordId: OTHER_UID,
+        tenantId: USER_UID,
+        propertyId: "property-001",
+      });
+
+      await setDoc(
+        doc(adminDb, "chats", "chat-read-004", "messages", "message-004"),
+        {
+          senderId: USER_UID,
+          receiverId: OTHER_UID,
+          message: "Private message",
+          timestamp: new Date(),
+          isRead: false,
+        }
+      );
+    });
+
+    await assertFails(
+      updateDoc(
+        doc(outsiderDb, "chats", "chat-read-004", "messages", "message-004"),
+        { isRead: true }
+      )
+    );
+  });
+
+  test("The receiver cannot change message content while marking it as read", async () => {
+    const receiverDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const adminDb = context.firestore();
+
+      await setDoc(doc(adminDb, "chats", "chat-read-005"), {
+        participants: [USER_UID, OTHER_UID],
+        landlordId: OTHER_UID,
+        tenantId: USER_UID,
+        propertyId: "property-001",
+      });
+
+      await setDoc(
+        doc(adminDb, "chats", "chat-read-005", "messages", "message-005"),
+        {
+          senderId: USER_UID,
+          receiverId: OTHER_UID,
+          message: "Original message",
+          timestamp: new Date(),
+          isRead: false,
+        }
+      );
+    });
+
+    await assertFails(
+      updateDoc(
+        doc(receiverDb, "chats", "chat-read-005", "messages", "message-005"),
+        {
+          isRead: true,
+          message: "Changed message",
+        }
+      )
+    );
+  });
 });

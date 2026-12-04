@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -27,11 +28,49 @@ class _ChatScreenState extends State<ChatScreen> {
 
   final currentUser = FirebaseAuth.instance.currentUser;
 
-  @override
-  void dispose() {
-    messageController.dispose();
-    super.dispose();
-  }
+  StreamSubscription<QuerySnapshot>? _messagesSubscription;
+
+@override
+void initState() {
+  super.initState();
+  _listenForUnreadMessages();
+}
+
+void _listenForUnreadMessages() {
+  if (currentUser == null) return;
+
+  _messagesSubscription = chatService
+      .getMessages(widget.chatId)
+      .listen((snapshot) async {
+    final unreadMessages = snapshot.docs.where((doc) {
+      final data = doc.data() as Map<String, dynamic>;
+
+      return data['receiverId'] == currentUser!.uid &&
+          data['isRead'] != true;
+    }).toList();
+
+    if (unreadMessages.isEmpty) return;
+
+    final batch = FirebaseFirestore.instance.batch();
+
+    for (final doc in unreadMessages) {
+      batch.update(doc.reference, {'isRead': true});
+    }
+
+    try {
+      await batch.commit();
+    } catch (e) {
+      debugPrint('Could not update read receipts: $e');
+    }
+  });
+}
+
+ @override
+void dispose() {
+  _messagesSubscription?.cancel();
+  messageController.dispose();
+  super.dispose();
+}
 
   @override
   Widget build(BuildContext context) {
@@ -43,8 +82,6 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       body: Column(
         children: [
-
-          /// Messages will appear here
           Expanded(
             child: StreamBuilder<QuerySnapshot>(
               stream: chatService.getMessages(widget.chatId),
@@ -57,6 +94,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
                 final messages = snapshot.data!.docs;
 
+               
                 if (messages.isEmpty) {
                   return const Center(
                     child: Text("No messages yet"),
@@ -68,7 +106,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   itemCount: messages.length,
                   itemBuilder: (context, index) {
                     final data =
-                    messages[index].data() as Map<String, dynamic>;
+                        messages[index].data() as Map<String, dynamic>;
 
                     final bool isMine =
                         data["senderId"] == currentUser?.uid;
@@ -109,7 +147,6 @@ class _ChatScreenState extends State<ChatScreen> {
               padding: const EdgeInsets.all(8),
               child: Row(
                 children: [
-
                   Expanded(
                     child: TextField(
                       controller: messageController,

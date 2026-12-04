@@ -1,3 +1,4 @@
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class ChatService {
@@ -17,6 +18,7 @@ class ChatService {
         .where('propertyId', isEqualTo: propertyId)
         .limit(1)
         .get();
+
     if (query.docs.isNotEmpty) {
       return query.docs.first.id;
     }
@@ -34,7 +36,7 @@ class ChatService {
     return doc.id;
   }
 
-  /// Send a message
+  /// Send a message.
   Future<void> sendMessage({
     required String chatId,
     required String senderId,
@@ -55,7 +57,7 @@ class ChatService {
     });
   }
 
-  /// Listen for messages
+  /// Listen for messages.
   Stream<QuerySnapshot> getMessages(String chatId) {
     return chats
         .doc(chatId)
@@ -64,7 +66,32 @@ class ChatService {
         .snapshots();
   }
 
-  /// Listen for a user's conversations
+  /// Mark incoming unread messages as read.
+  Future<void> markMessagesAsRead({
+    required String chatId,
+    required String currentUserId,
+  }) async {
+    final messages = await chats
+        .doc(chatId)
+        .collection('messages')
+        .where('receiverId', isEqualTo: currentUserId)
+        .where('isRead', isEqualTo: false)
+        .get();
+
+    if (messages.docs.isEmpty) return;
+
+    final batch = _firestore.batch();
+
+    for (final doc in messages.docs) {
+      batch.update(doc.reference, {
+        'isRead': true,
+      });
+    }
+
+    await batch.commit();
+  }
+
+  /// Listen for a user's conversations.
   Stream<QuerySnapshot> getChats(String userId) {
     return chats
         .where('participants', arrayContains: userId)
