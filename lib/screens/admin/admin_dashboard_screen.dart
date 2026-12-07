@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'user_management_screen.dart';
 import 'property_management_screen.dart';
+import 'hotel_verification_management_screen.dart';
 
 class AdminDashboardScreen extends StatelessWidget {
   const AdminDashboardScreen({super.key});
@@ -95,9 +96,25 @@ class AdminDashboardScreen extends StatelessWidget {
                     title: Text('Hotel Verification'),
                   );
                 },
-                body: const ListTile(
-                  title: Text('Hotel verification'),
-                  subtitle: Text('Hotel verification management will be added here.'),
+                body: ListTile(
+                  leading: const Icon(
+                    Icons.verified_user,
+                    color: Colors.blue,
+                  ),
+                  title: const Text('Manage Hotel Verification'),
+                  subtitle: const Text(
+                    'Review, approve or reject hotel applications.',
+                  ),
+                  trailing: const Icon(Icons.arrow_forward_ios),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                        const HotelVerificationManagementScreen(),
+                      ),
+                    );
+                  },
                 ),
               ),
 

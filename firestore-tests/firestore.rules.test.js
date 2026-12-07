@@ -10,6 +10,13 @@ const {
   setDoc,
   deleteDoc,
   updateDoc,
+  getDoc,
+  getDocs,
+  collection,
+  query,
+  where,
+  writeBatch,
+  serverTimestamp,
 } = require("firebase/firestore");
 
 const fs = require("fs");
@@ -41,6 +48,61 @@ after(async () => {
 beforeEach(async () => {
   await testEnv.clearFirestore();
 });
+
+const HOTEL_OWNER_UID = "hotel-owner-001";
+const HOTEL_ID = "hotel-test-001";
+
+async function seedHotelOwner(uid = HOTEL_OWNER_UID, approved = true) {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+
+    await setDoc(doc(db, "users", uid), {
+      role: "hotel_owner",
+      roles: ["hotel_owner"],
+      activeRole: "hotel_owner",
+      isActive: true,
+      roleApprovalStatus: approved ? "approved" : "pending",
+    });
+
+    await setDoc(doc(db, "properties", HOTEL_ID), {
+      ownerId: uid,
+      category: "Hotel/Lodge",
+      approvalStatus: "pending",
+      title: "Test Hotel",
+    });
+  });
+}
+
+function hotelApplication(uid = HOTEL_OWNER_UID) {
+  return {
+    hotelId: HOTEL_ID,
+    hotelName: "Test Hotel",
+    ownerId: uid,
+    ownerEmail: "hotel@example.com",
+    licenceReference: "LIC-001",
+    identificationType: "National ID",
+    identificationNumber: "TEST-12345",
+    physicalAddress: "Asaba, Delta State",
+    declarationAccepted: true,
+    verificationStatus: "pending",
+    submittedAt: new Date(),
+    reviewedAt: null,
+    reviewedBy: null,
+    rejectionReason: "",
+  };
+}
+
+async function seedApplication(uid = HOTEL_OWNER_UID, status = "pending") {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+
+    await setDoc(doc(db, "hotel_verifications", HOTEL_ID), {
+      ...hotelApplication(uid),
+      verificationStatus: status,
+    });
+  });
+}
+
 
 describe("HomeLink Firestore Security Rules", () => {
   test("A normal user cannot make themselves an administrator", async () => {
@@ -380,5 +442,155 @@ describe("HomeLink Firestore Security Rules", () => {
         }
       )
     );
+      });
+
+  test("An approved hotel owner can submit a verification application", async () => {
+    await seedHotelOwner();
+
+    const db = testEnv.authenticatedContext(HOTEL_OWNER_UID).firestore();
+    const batch = writeBatch(db);
+
+    batch.set(
+      doc(db, "hotel_verifications", HOTEL_ID),
+      hotelApplication()
+    );
+
+    batch.update(doc(db, "properties", HOTEL_ID), {
+      verificationStatus: "pending",
+      verificationSubmittedAt: serverTimestamp(),
+      verificationReviewedAt: null,
+      verificationReviewedBy: null,
+      verificationRejectionReason: "",
+    });
+
+    await assertSucceeds(batch.commit());
   });
-});
+
+  test("An unapproved hotel owner cannot submit verification", async () => {
+    await seedHotelOwner(HOTEL_OWNER_UID, false);
+
+    const db = testEnv.authenticatedContext(HOTEL_OWNER_UID).firestore();
+
+    await assertFails(
+      setDoc(
+        doc(db, "hotel_verifications", HOTEL_ID),
+        hotelApplication()
+      )
+    );
+  });
+
+  test("A hotel owner can read their own application", async () => {
+    await seedApplication();
+
+    const db = testEnv.authenticatedContext(HOTEL_OWNER_UID).firestore();
+
+    await assertSucceeds(
+      getDoc(doc(db, "hotel_verifications", HOTEL_ID))
+    );
+  });
+  test("A hotel owner cannot directly approve their own property", async () => {
+    await seedHotelOwner();
+
+    const ownerDb = testEnv.authenticatedContext(HOTEL_OWNER_UID).firestore();
+
+    await assertFails(
+      updateDoc(doc(ownerDb, "properties", HOTEL_ID), {
+        verificationStatus: "approved",
+        verificationReviewedAt: new Date(),
+        verificationReviewedBy: HOTEL_OWNER_UID,
+        verificationRejectionReason: "",
+      })
+    );
+  });
+    test("A hotel owner can edit ordinary hotel listing details", async () => {
+      await seedHotelOwner();
+
+      const ownerDb = testEnv.authenticatedContext(HOTEL_OWNER_UID).firestore();
+
+      await assertSucceeds(
+        updateDoc(doc(ownerDb, "properties", HOTEL_ID), {
+          title: "Updated Test Hotel",
+        })
+      );
+    });
+
+  test("Another hotel owner cannot read a private application", async () => {
+    await seedApplication(HOTEL_OWNER_UID);
+
+    const db = testEnv.authenticatedContext(OTHER_UID).firestore();
+
+    await assertFails(
+      getDoc(doc(db, "hotel_verifications", HOTEL_ID))
+    );
+  });
+
+  test("The administrator can read pending hotel applications", async () => {
+    await seedApplication();
+
+    const db = testEnv.authenticatedContext(ADMIN_UID).firestore();
+
+    const pendingQuery = query(
+      collection(db, "hotel_verifications"),
+      where("verificationStatus", "==", "pending")
+    );
+
+    await assertSucceeds(getDocs(pendingQuery));
+  });
+
+  test("Only the administrator can approve a hotel application", async () => {
+    await seedApplication();
+
+    const ownerDb = testEnv.authenticatedContext(HOTEL_OWNER_UID).firestore();
+
+    await assertFails(
+      updateDoc(doc(ownerDb, "hotel_verifications", HOTEL_ID), {
+        verificationStatus: "approved",
+        reviewedAt: serverTimestamp(),
+        reviewedBy: HOTEL_OWNER_UID,
+        rejectionReason: "",
+      })
+    );
+
+    const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+
+    await assertSucceeds(
+      updateDoc(doc(adminDb, "hotel_verifications", HOTEL_ID), {
+        verificationStatus: "approved",
+        reviewedAt: serverTimestamp(),
+        reviewedBy: ADMIN_UID,
+        rejectionReason: "",
+      })
+    );
+  });
+    test("The administrator can reject a hotel application", async () => {
+      await seedApplication();
+
+      const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+
+      await assertSucceeds(
+        updateDoc(doc(adminDb, "hotel_verifications", HOTEL_ID), {
+          verificationStatus: "rejected",
+          reviewedAt: serverTimestamp(),
+          reviewedBy: ADMIN_UID,
+          rejectionReason: "Hotel licence document is unclear.",
+        })
+      );
+    });
+
+  test("A hotel owner can resubmit a rejected application", async () => {
+    await seedHotelOwner();
+    await seedApplication(HOTEL_OWNER_UID, "rejected");
+
+    const db = testEnv.authenticatedContext(HOTEL_OWNER_UID).firestore();
+
+    await assertSucceeds(
+      setDoc(
+        doc(db, "hotel_verifications", HOTEL_ID),
+        {
+          ...hotelApplication(),
+          submittedAt: serverTimestamp(),
+        }
+      )
+    );
+   });
+ });

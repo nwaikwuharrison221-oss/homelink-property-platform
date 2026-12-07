@@ -174,8 +174,9 @@ service cloud.firestore {
             )
           );
 
-      // Owners cannot change their listing category,
-      // ownership or approval status.
+      // Only administrators can change listing approval and
+      // verification review information.
+      // Owners can edit their listings but cannot approve themselves.
       allow update: if isAdmin()
           || (
             signedIn()
@@ -188,6 +189,41 @@ service cloud.firestore {
               (
                 resource.data.category == 'Hotel/Lodge'
                 && canManageHotels(request.auth.uid)
+                && (
+                  // Normal hotel listing edits must not alter
+                  // verification or administrator review fields.
+                  !request.resource.data.diff(resource.data)
+                      .affectedKeys()
+                      .hasAny([
+                        'verificationStatus',
+                        'verificationSubmittedAt',
+                        'verificationReviewedAt',
+                        'verificationReviewedBy',
+                        'verificationRejectionReason'
+                      ])
+                  ||
+                  // Allow a legitimate initial submission or
+                  // resubmission after rejection.
+                  (
+                    request.resource.data.diff(resource.data)
+                        .affectedKeys()
+                        .hasOnly([
+                          'verificationStatus',
+                          'verificationSubmittedAt',
+                          'verificationReviewedAt',
+                          'verificationReviewedBy',
+                          'verificationRejectionReason'
+                        ])
+                    && resource.data.get('verificationStatus', '')
+                        in ['', 'rejected']
+                    && request.resource.data.verificationStatus == 'pending'
+                    && request.resource.data.verificationSubmittedAt ==
+                        request.time
+                    && request.resource.data.verificationReviewedAt == null
+                    && request.resource.data.verificationReviewedBy == null
+                    && request.resource.data.verificationRejectionReason == ''
+                  )
+                )
               )
               ||
               (
@@ -636,6 +672,119 @@ allow create: if isAdmin()
       // Only the administrator can delete notifications.
       allow delete: if isAdmin();
     }
+
+    // ==========================================
+    // HOTEL VERIFICATION APPLICATIONS
+    // ==========================================
+
+    match /hotel_verifications/{hotelId} {
+
+      function validSubmission(data) {
+        return data.keys().hasAll([
+          'hotelId',
+          'hotelName',
+          'ownerId',
+          'ownerEmail',
+          'licenceReference',
+          'identificationType',
+          'identificationNumber',
+          'physicalAddress',
+          'declarationAccepted',
+          'verificationStatus',
+          'submittedAt',
+          'reviewedAt',
+          'reviewedBy',
+          'rejectionReason'
+        ])
+        && data.keys().hasOnly([
+          'hotelId',
+          'hotelName',
+          'ownerId',
+          'ownerEmail',
+          'licenceReference',
+          'identificationType',
+          'identificationNumber',
+          'physicalAddress',
+          'declarationAccepted',
+          'verificationStatus',
+          'submittedAt',
+          'reviewedAt',
+          'reviewedBy',
+          'rejectionReason'
+        ])
+        && data.hotelId == hotelId
+        && data.ownerId == request.auth.uid
+        && data.hotelName is string
+        && data.ownerEmail is string
+        && data.licenceReference is string
+        && data.identificationType is string
+        && data.identificationNumber is string
+        && data.physicalAddress is string
+        && data.declarationAccepted == true
+        && data.verificationStatus == 'pending'
+        && data.submittedAt is timestamp
+        && data.reviewedAt == null
+        && data.reviewedBy == null
+        && data.rejectionReason == ''
+        && exists(
+          /databases/$(database)/documents/properties/$(hotelId)
+        )
+        && get(
+          /databases/$(database)/documents/properties/$(hotelId)
+        ).data.ownerId == request.auth.uid
+        && get(
+          /databases/$(database)/documents/properties/$(hotelId)
+        ).data.category == 'Hotel/Lodge'
+        && hasApprovedRole(request.auth.uid, 'hotel_owner');
+      }
+
+      // Administrator sees all applications.
+      // Hotel owners see only their own applications.
+      allow read: if isAdmin()
+        || (
+          signedIn()
+          && resource.data.ownerId == request.auth.uid
+        );
+
+      // New hotel verification submission.
+      allow create: if signedIn()
+        && validSubmission(request.resource.data);
+
+      // Owners may resubmit rejected applications.
+      // Only the administrator may review pending applications.
+      allow update: if (
+        isAdmin()
+        && resource.data.verificationStatus == 'pending'
+        && request.resource.data.hotelId == resource.data.hotelId
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly([
+              'verificationStatus',
+              'reviewedAt',
+              'reviewedBy',
+              'rejectionReason'
+            ])
+        && request.resource.data.verificationStatus
+            in ['approved', 'rejected']
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt == request.time
+        && request.resource.data.rejectionReason is string
+        && (
+          request.resource.data.verificationStatus == 'approved'
+            ? request.resource.data.rejectionReason == ''
+            : request.resource.data.rejectionReason.size() > 0
+        )
+      ) || (
+        signedIn()
+        && resource.data.ownerId == request.auth.uid
+        && resource.data.verificationStatus == 'rejected'
+        && validSubmission(request.resource.data)
+      );
+
+      // Verification records cannot be deleted.
+      allow delete: if false;
+    }
+
 
     // ==========================================
     // DENY UNSPECIFIED COLLECTIONS
